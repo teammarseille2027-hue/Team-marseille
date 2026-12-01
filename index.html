@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F2A3D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Team Marseille</title>
+<style>
+:root{--bg:#EDF3F5;--surface:#fff;--ink:#0F2A3D;--muted:#5B7280;--sea:#1B6A8A;--calanque:#19A7A0;--alert:#C8402F;--line:#D3E0E5}
+@media (prefers-color-scheme:dark){:root{--bg:#0B1A24;--surface:#12293A;--ink:#E8F1F4;--muted:#93AAB6;--sea:#5AB4D6;--calanque:#3CC7BF;--alert:#F2796A;--line:#23415A}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:640px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:2rem;line-height:1.1;margin:0 0 4px;letter-spacing:-.02em;font-weight:800}
+h2{font-size:1.1rem;margin:28px 0 10px}
+p.sub{margin:0 0 20px;color:var(--muted)}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:18px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:18px 14px;min-height:96px;font-weight:700;font-size:1.05rem;display:flex;flex-direction:column;justify-content:space-between;color:var(--ink);text-align:left}
+.tile small{font-weight:400;color:var(--muted)}
+.tile:nth-child(1){border-left:6px solid var(--sea)}.tile:nth-child(2){border-left:6px solid var(--calanque)}
+.tile:nth-child(3){border-left:6px solid #E0A526}.tile:nth-child(4){border-left:6px solid var(--ink)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
+.empty{color:var(--muted);text-align:center;padding:22px 10px;border:1px dashed var(--line);border-radius:12px}
+label{display:block;font-weight:600;margin:12px 0 4px}
+input,select{width:100%;font:inherit;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+button{font:inherit;cursor:pointer}
+.btn{background:var(--sea);color:#fff;border:0;border-radius:10px;padding:12px 16px;font-weight:700;width:100%;margin-top:16px}
+.btn.small{width:auto;margin:0;padding:8px 12px;font-size:.9rem}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.danger{background:var(--alert)}
+.link{background:none;border:0;color:var(--sea);padding:8px 0;font-weight:600}
+.msg{margin-top:12px;color:var(--alert);font-weight:600}.ok{color:var(--calanque)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.tag{font-size:.8rem;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+.tag.s{color:var(--alert);border-color:var(--alert)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--calanque);outline-offset:2px}
+</style>
+</head>
+<body>
+<main id="app"><p class="sub">Chargement…</p></main>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,sendPasswordResetEmail} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+import {getFirestore,doc,setDoc,updateDoc,collection,onSnapshot,writeBatch,serverTimestamp} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+const cfg={apiKey:"AIzaSyB5NWRhRbgJlzUXscRqi_K3JUl_tKGL_co",authDomain:"team-marseille.firebaseapp.com",projectId:"team-marseille",storageBucket:"team-marseille.firebasestorage.app",messagingSenderId:"932541567632",appId:"1:932541567632:web:8b3c91a86747ec12d63e15"};
+const app=initializeApp(cfg), auth=getAuth(app), db=getFirestore(app);
+const second=initializeApp(cfg,"second"), auth2=getAuth(second);
+
+const $app=document.getElementById("app");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const errFR=e=>({"auth/invalid-credential":"E-mail ou mot de passe incorrect.","auth/invalid-email":"Adresse e-mail invalide.","auth/email-already-in-use":"Cette adresse a déjà un compte.","auth/weak-password":"Mot de passe trop court (6 caractères minimum).","auth/too-many-requests":"Trop d'essais. Réessayez dans quelques minutes.","permission-denied":"Action non autorisée."}[e.code]||"Une erreur est survenue ("+(e.code||e.message)+").");
+
+let me=null, unsubMe=null, unsubUsers=null, users=[];
+
+onAuthStateChanged(auth,user=>{
+  unsubMe&&unsubMe(); unsubUsers&&unsubUsers(); me=null;
+  if(!user){return location.hash==="#setup"?viewSetup():viewLogin();}
+  unsubMe=onSnapshot(doc(db,"users",user.uid),s=>{
+    me=s.exists()?{id:s.id,...s.data()}:null;
+    if(!me) return viewBlocked("Compte non activé","Ce compte n'est pas autorisé. Contactez la directrice d'agence.");
+    if(me.status!=="active") return viewBlocked(me.status==="suspended"?"Compte suspendu":"Compte désactivé","Vos données sont conservées. Contactez la directrice d'agence pour retrouver l'accès.");
+    location.hash==="#comptes"&&me.role==="admin"?viewAccounts():viewHome();
+  },()=>viewBlocked("Accès impossible","Vérifiez votre connexion puis rechargez la page."));
+});
+window.addEventListener("hashchange",()=>{if(me&&me.status==="active")location.hash==="#comptes"&&me.role==="admin"?viewAccounts():viewHome();});
+
+function viewLogin(){
+  $app.innerHTML=`<h1>Team Marseille</h1><p class="sub">Connexion à l'espace de l'agence</p>
+  <form id="f"><label for="e">E-mail</label><input id="e" type="email" autocomplete="username" required>
+  <label for="p">Mot de passe</label><input id="p" type="password" autocomplete="current-password" required>
+  <button class="btn">Se connecter</button><div class="msg" id="m" role="alert"></div></form>
+  <button class="link" id="r">Mot de passe oublié ou première connexion</button>`;
+  const m=document.getElementById("m");
+  document.getElementById("f").onsubmit=async ev=>{ev.preventDefault();m.textContent="";
+    try{await signInWithEmailAndPassword(auth,e.value.trim(),p.value);}catch(x){m.textContent=errFR(x);}};
+  document.getElementById("r").onclick=async()=>{const v=document.getElementById("e").value.trim();
+    if(!v){m.textContent="Saisissez d'abord votre e-mail.";return;}
+    try{await sendPasswordResetEmail(auth,v);m.className="msg ok";m.textContent="E-mail envoyé. Vérifiez aussi vos courriers indésirables.";}catch(x){m.className="msg";m.textContent=errFR(x);}};
+}
+
+function viewSetup(){
+  $app.innerHTML=`<h1>Première installation</h1><p class="sub">Créez le compte de la directrice d'agence (administratrice principale). À faire une seule fois.</p>
+  <form id="f"><label for="n">Prénom et nom</label><input id="n" required>
+  <label for="e">E-mail</label><input id="e" type="email" required>
+  <label for="p">Mot de passe (6 caractères minimum)</label><input id="p" type="password" minlength="6" autocomplete="new-password" required>
+  <button class="btn">Créer le compte administrateur</button><div class="msg" id="m" role="alert"></div></form>`;
+  document.getElementById("f").onsubmit=async ev=>{ev.preventDefault();const m=document.getElementById("m");m.textContent="";
+    try{
+      const c=await createUserWithEmailAndPassword(auth,e.value.trim(),p.value);
+      const b=writeBatch(db);
+      b.set(doc(db,"meta","setup"),{par:c.user.uid,le:serverTimestamp()});
+      b.set(doc(db,"users",c.user.uid),{nom:n.value.trim(),email:e.value.trim(),role:"admin",status:"active",creeLe:serverTimestamp()});
+      await b.commit(); location.hash="";
+    }catch(x){m.textContent=errFR(x);}};
+}
+
+function viewBlocked(t,d){
+  $app.innerHTML=`<h1>${esc(t)}</h1><p class="sub">${esc(d)}</p><button class="btn ghost" id="o">Se déconnecter</button>`;
+  document.getElementById("o").onclick=()=>signOut(auth);
+}
+
+function viewHome(){
+  unsubUsers&&unsubUsers();
+  $app.innerHTML=`<div class="bar"><span class="sub" style="margin:0">Bonjour ${esc(me.nom.split(" ")[0])}</span>
+  <span>${me.role==="admin"?'<button class="btn small ghost" id="c">Comptes</button> ':''}<button class="btn small ghost" id="o">Quitter</button></span></div>
+  <h1>Team Marseille</h1><p class="sub">Espace des responsables de secteur</p>
+  <div class="tiles">
+    <button class="tile" disabled>Intégrations<small>Bientôt disponible</small></button>
+    <button class="tile" disabled>Trainings<small>Bientôt disponible</small></button>
+    <button class="tile" disabled>Cours de cuisine<small>Bientôt disponible</small></button>
+    <button class="tile" disabled>Calendrier général<small>Bientôt disponible</small></button>
+  </div>
+  <h2>Les prochains événements</h2><div class="empty">Aucun événement pour l'instant.</div>`;
+  document.getElementById("o").onclick=()=>signOut(auth);
+  const c=document.getElementById("c"); if(c)c.onclick=()=>location.hash="#comptes";
+}
+
+function viewAccounts(){
+  $app.innerHTML=`<div class="bar"><button class="btn small ghost" id="b">Retour</button></div>
+  <h1>Comptes</h1><p class="sub">Invitez une RS : elle reçoit un e-mail pour choisir son mot de passe.</p>
+  <form class="card" id="f"><label for="n">Prénom et nom</label><input id="n" required>
+  <label for="e">E-mail</label><input id="e" type="email" required>
+  <button class="btn">Créer et inviter</button><div class="msg" id="m" role="alert"></div></form>
+  <h2>Comptes existants</h2><div id="l"></div>`;
+  document.getElementById("b").onclick=()=>location.hash="";
+  const m=document.getElementById("m");
+  document.getElementById("f").onsubmit=async ev=>{ev.preventDefault();m.className="msg";m.textContent="";
+    const mail=e.value.trim(), tmp=crypto.randomUUID()+"Aa1!";
+    try{
+      const c=await createUserWithEmailAndPassword(auth2,mail,tmp);
+      await setDoc(doc(db,"users",c.user.uid),{nom:n.value.trim(),email:mail,role:"rs",status:"active",creeLe:serverTimestamp()});
+      await signOut(auth2);
+      await sendPasswordResetEmail(auth,mail);
+      m.className="msg ok";m.textContent="Compte créé. Un e-mail d'invitation a été envoyé à "+mail+".";ev.target.reset();
+    }catch(x){m.textContent=errFR(x);}};
+  unsubUsers=onSnapshot(collection(db,"users"),s=>{
+    users=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.nom.localeCompare(b.nom));
+    const lab={active:"Actif",suspended:"Suspendu",disabled:"Désactivé"};
+    document.getElementById("l").innerHTML=users.map(u=>`<div class="card"><div class="row"><div><strong>${esc(u.nom)}</strong><br><small>${esc(u.email)}</small></div>
+      <span class="tag ${u.status!=="active"?"s":""}">${u.role==="admin"?"Directrice · ":""}${lab[u.status]||u.status}</span></div>
+      ${u.id===me.id?"":`<div class="row" style="margin-top:10px;justify-content:flex-start">
+      ${u.status==="active"?`<button class="btn small ghost" data-i="${u.id}" data-s="suspended">Suspendre</button><button class="btn small ghost" data-i="${u.id}" data-s="disabled">Désactiver</button>`:`<button class="btn small" data-i="${u.id}" data-s="active">Réactiver</button>`}</div>`}</div>`).join("");
+    document.querySelectorAll("[data-i]").forEach(b=>b.onclick=async()=>{
+      try{await updateDoc(doc(db,"users",b.dataset.i),{status:b.dataset.s});}catch(x){m.textContent=errFR(x);}});
+  });
+}
+</script>
+</body>
+</html>
